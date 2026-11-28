@@ -2,41 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { loadWeek, saveWeek } from './storage';
 import type { DistanceType, WeekData, Workout, WorkoutType } from './types';
 import { hasDistance } from './types';
+import { redistributeDistances } from './distanceUtils';
 import { getISOWeekId, offsetWeek } from './weekUtils';
 
 function uid(): string {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 11);
-}
-
-function redistributeDistances(workouts: Workout[], type: WorkoutType, target: number, excludeId?: string): Workout[] {
-  const fixedKm = workouts
-    .filter(w => w.type === type && (w.completed || w.fixedDistance || w.id === excludeId))
-    .reduce((sum, w) => sum + (
-      w.completed
-        ? (w.actualDistance ?? w.distance ?? 0)
-        : (w.distance ?? 0)
-    ), 0);
-  const adjustable = workouts.filter(w =>
-    w.type === type &&
-    !w.completed &&
-    !w.fixedDistance &&
-    w.id !== excludeId &&
-    (w.distance ?? 0) > 0
-  );
-  const adjustableKm = adjustable.reduce((sum, w) => sum + (w.distance ?? 0), 0);
-  const totalKm = fixedKm + adjustableKm;
-
-  if (totalKm < target || adjustableKm === 0) return workouts;
-
-  const remainingBudget = Math.max(0, target - fixedKm);
-  const ratio = remainingBudget / adjustableKm;
-  const adjustableIds = new Set(adjustable.map(w => w.id));
-
-  return workouts.map(w =>
-    adjustableIds.has(w.id)
-      ? { ...w, distance: Math.round((w.distance ?? 0) * ratio) }
-      : w
-  );
 }
 
 export function useWeek() {
@@ -71,9 +41,7 @@ export function useWeek() {
     const workout: Workout = { id, name, type, completed, unplanned, fixedDistance, adjustOthers, day, distance, actualDistance, goals };
     let workouts = [...week.workouts, workout];
     const target = hasDistance(type) ? week.targets?.[type as DistanceType] : undefined;
-    if (!completed && adjustOthers && target && target > 0) {
-      workouts = redistributeDistances(workouts, type, target, id);
-    }
+    workouts = redistributeDistances(workouts, type, target, id, adjustOthers);
     persist({ ...week, workouts });
   }, [week, persist]);
 
@@ -86,12 +54,8 @@ export function useWeek() {
       w.id === workoutId ? { ...w, name, type, distance, actualDistance, goals, unplanned, fixedDistance, adjustOthers, completed: nextCompleted } : w
     );
 
-    if (!nextCompleted && adjustOthers && hasDistance(type)) {
-      const target = week.targets?.[type as DistanceType];
-      if (target && target > 0) {
-        workouts = redistributeDistances(workouts, type, target, workoutId);
-      }
-    }
+    const target = hasDistance(type) ? week.targets?.[type] : undefined;
+    workouts = redistributeDistances(workouts, type, target, workoutId, adjustOthers);
 
     persist({ ...week, workouts });
   }, [week, persist]);
@@ -121,11 +85,9 @@ export function useWeek() {
     let workouts = week.workouts.map(w =>
       w.id === workoutId ? { ...w, completed: !w.completed } : w
     );
-    if (!previous.completed && previous.adjustOthers && hasDistance(previous.type)) {
-      const target = week.targets?.[previous.type as DistanceType];
-      if (target && target > 0) {
-        workouts = redistributeDistances(workouts, previous.type, target, workoutId);
-      }
+    if (!previous.completed && hasDistance(previous.type)) {
+      const target = week.targets?.[previous.type];
+      workouts = redistributeDistances(workouts, previous.type, target, workoutId, previous.adjustOthers ?? false);
     }
 
     persist({ ...week, workouts });

@@ -26,7 +26,7 @@ export const WORKOUT_TYPE_DEFAULT_NAMES: Partial<Record<WorkoutType, string>> = 
   'indoor-bike': 'Bike',
 };
 
-export function hasDistance(type: WorkoutType): boolean {
+export function hasDistance(type: WorkoutType): type is DistanceType {
   return type === 'running' || type === 'indoor-bike';
 }
 
